@@ -1,0 +1,59 @@
+workdir: result
+
+# Sample and contrast tables (relative to workflow root)
+units: ../config/units.tsv
+contrast: ../config/contrast.tsv
+
+# Sequencing
+PE: true
+
+# Reference files (relative to workflow root)
+ref:
+  genome: ../data/ref/all.con
+  annotation: ../data/ref/genes.gtf
+  chrom_sizes: ../data/ref/all.con.fai
+
+# Effective genome size (sum of A+T+C+G, excluding Ns)
+# Auto-calculated from FASTA if left empty
+genome_size: 374305986
+
+# Alignment
+bowtie2:
+  threads: 8
+  mapq_min: 30
+
+# Dedup / filtering (deeptools alignmentSieve)
+alignment_sieve:
+  threads: 8
+  min_mapping_quality: 25
+  sam_flag_exclude: 260
+
+# Coverage tracks (deeptools bamCoverage)
+bam_coverage:
+  threads: 8
+  bin_sizes: [50, 10]
+  normalization: RPKM
+
+# Peak calling (MACS3)
+macs3:
+  qvalue: 0.05
+  keep_dup: all
+  format: BAMPE
+  threads: 10
+
+# Peak filtering (narrowPeak score column)
+peak_filter:
+  min_score: 3
+
+# ChIPseeker annotation
+chipseeker:
+  tss_region: [-2000, 50]
+  flank_distance: 5000
+
+# HOMER motif (optional rule)
+homer:
+  e_value: 0.01
+  threads: 10
+
+# Skip fastp trimming if data is pre-cleaned
+skip_trimming: false

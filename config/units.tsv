@@ -1,0 +1,4 @@
+group	sample	fastq1	fastq2
+INPUT	Input	DH5X_input_1.fq.gz	DH5X_input_2.fq.gz
+IP	IP_Rep1	IP_1_1.fq.gz	IP_1_2.fq.gz
+IP	IP_Rep2	IP_2_1.fq.gz	IP_2_2.fq.gz

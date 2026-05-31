@@ -1,0 +1,139 @@
+import pandas as pd
+import os
+import sys
+
+# ---------------------------------------------------------------
+# Load configuration
+# ---------------------------------------------------------------
+configfile: "config/config.yaml"
+workdir: config["workdir"]
+
+# ---------------------------------------------------------------
+# Parse units table
+# ---------------------------------------------------------------
+units = pd.read_csv(config["units"], sep='\t', header=0)
+RAW_R1 = dict(zip(units.iloc[:, 1], units.iloc[:, 2]))
+RAW_R2 = dict(zip(units.iloc[:, 1], units.iloc[:, 3]))
+SAMPLES = list(RAW_R1.keys())
+
+ALL_GROUPS = units.iloc[:, 0].tolist()
+GROUP_NAMES = sorted(set(ALL_GROUPS))
+
+# Map: sample -> group
+SAMPLE_GROUP = dict(zip(units.iloc[:, 1], units.iloc[:, 0]))
+
+# Separate INPUT and treatment groups
+INPUT_SAMPLES = [s for s in SAMPLES if SAMPLE_GROUP[s] == "INPUT"]
+
+# Treatment groups and their samples
+TREATMENT_GROUPS = {}
+for g in GROUP_NAMES:
+    if g == "INPUT":
+        continue
+    TREATMENT_GROUPS[g] = units.loc[units.iloc[:, 0] == g, units.columns[1]].tolist()
+
+# All non-INPUT samples (for per-sample peak calling)
+TREATMENT_SAMPLES = [s for g in TREATMENT_GROUPS for s in TREATMENT_GROUPS[g]]
+
+# ---------------------------------------------------------------
+# Determine INPUT control BAM path
+# ---------------------------------------------------------------
+if len(INPUT_SAMPLES) == 1:
+    INPUT_CONTROL_BAM = "04dedup/" + INPUT_SAMPLES[0] + "_final_sorted.bam"
+elif len(INPUT_SAMPLES) > 1:
+    INPUT_CONTROL_BAM = "04dedup/INPUT_merged_final_sorted.bam"
+else:
+    INPUT_CONTROL_BAM = None
+
+# ---------------------------------------------------------------
+# Auto-generate contrast pairs from treatment groups
+# Only run DiffBind if 2+ treatment groups
+# ---------------------------------------------------------------
+DO_DIFFBIND = len(TREATMENT_GROUPS) >= 2
+
+if DO_DIFFBIND:
+    # Read user-specified contrasts, or auto-generate all pairwise
+    contrast_path = config.get("contrast", "")
+    if os.path.exists(contrast_path):
+        contrast_df = pd.read_csv(contrast_path, sep='\t', header=None,
+                                  names=["treatment", "control"])
+    else:
+        # Auto-generate all pairwise combinations
+        import itertools
+        pairs = list(itertools.combinations(sorted(TREATMENT_GROUPS.keys()), 2))
+        contrast_df = pd.DataFrame(pairs, columns=["treatment", "control"])
+else:
+    contrast_df = pd.DataFrame(columns=["treatment", "control"])
+
+# ---------------------------------------------------------------
+# Effective genome size
+# ---------------------------------------------------------------
+EFFECTIVE_GENOME_SIZE = config.get("genome_size", 374305986)
+
+print("=== ChIP-seq/DAP-seq Snakemake Workflow ===")
+print("Effective genome size:", EFFECTIVE_GENOME_SIZE)
+print("All samples:", SAMPLES)
+print("INPUT samples:", INPUT_SAMPLES)
+print("Treatment groups:", {g: TREATMENT_GROUPS[g] for g in TREATMENT_GROUPS})
+print("Treatment samples (all):", TREATMENT_SAMPLES)
+print("INPUT control BAM:", INPUT_CONTROL_BAM)
+print("Run DiffBind:", DO_DIFFBIND)
+if DO_DIFFBIND:
+    print("Contrasts:", list(zip(contrast_df["treatment"], contrast_df["control"])))
+
+# ---------------------------------------------------------------
+# Import rule modules
+# ---------------------------------------------------------------
+include: "rules/common.smk"
+include: "rules/qc.smk"
+include: "rules/mapping.smk"
+include: "rules/peak_calling.smk"
+include: "rules/quant.smk"
+if DO_DIFFBIND:
+    include: "rules/diffbind.smk"
+include: "rules/annotation.smk"
+include: "rules/motif.smk"
+
+# ---------------------------------------------------------------
+# Default target: rule all
+# ---------------------------------------------------------------
+all_inputs = [
+    # Final dedup BAMs (all samples)
+    expand("04dedup/{sample}_final_sorted.bam", sample=SAMPLES),
+    expand("04dedup/{sample}_final_sorted.bam.bai", sample=SAMPLES),
+    # BigWig coverage (all samples)
+    expand("05coverage/{sample}.bw", sample=SAMPLES),
+    expand("05coverage/{sample}_bin10.bw", sample=SAMPLES),
+    # Per-sample filtered peaks
+    expand("06peaks/filtered/{sample}_clean_peaks.narrowPeak", sample=TREATMENT_SAMPLES),
+    # Group-level merged peaks (BED + narrowPeak + xls)
+    expand("06peaks/group/{group}_merged_peaks.bed", group=list(TREATMENT_GROUPS.keys())),
+    expand("06peaks/group/{group}_peaks.narrowPeak", group=list(TREATMENT_GROUPS.keys())),
+    expand("06peaks/group/{group}_peaks.xls", group=list(TREATMENT_GROUPS.keys())),
+    # Consensus peak set and count matrix
+    "07consensus/all_merged_peaks.bed",
+    "07consensus/peak_count_matrix.txt",
+    # ChIPseeker annotation per group
+    expand("10annotation/{group}_ChIPseeker_annotation.txt", group=list(TREATMENT_GROUPS.keys())),
+    # QC reports
+    "02fastqc/multiqc_report.html",
+    "11qc/heatmap_pearsonCor.pdf",
+    # DeepTools heatmap on merged peaks
+    "11qc/heatmap_signal.pdf",
+    # HOMER motif analysis per group (always)
+    expand("09motif/{group}_homer/", group=list(TREATMENT_GROUPS.keys())),
+]
+
+# Add DiffBind targets if applicable
+if DO_DIFFBIND:
+    all_inputs.extend([
+        expand("08diffbind/{treat}_vs_{ctrl}_DiffBind/{treat}_diffbind_peak_diffAll.csv",
+               zip, treat=contrast_df["treatment"].tolist(),
+               ctrl=contrast_df["control"].tolist()),
+        expand("08diffbind/{treat}_vs_{ctrl}_DiffBind/{treat}_sigUp.bed",
+               zip, treat=contrast_df["treatment"].tolist(),
+               ctrl=contrast_df["control"].tolist()),
+    ])
+
+rule all:
+    input: all_inputs

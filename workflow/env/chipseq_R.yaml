@@ -1,0 +1,18 @@
+name: chipseq_R
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - r-base >=4.2
+  - r-tidyverse
+  - r-optparse
+  - r-getopt
+  - r-data.table
+  - bioconductor-diffbind
+  - bioconductor-chipseeker
+  - bioconductor-genomicfeatures
+  - bioconductor-annotationhub
+  - r-dplyr
+  - r-ggplot2
+  - r-pheatmap

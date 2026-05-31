@@ -1,0 +1,16 @@
+name: chipseq_base
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - bowtie2
+  - samtools
+  - bedtools
+  - fastp
+  - fastqc
+  - multiqc
+  - deeptools
+  - macs3
+  - python >=3.8
+  - pandas
